@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chatter</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+  * { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+  body { background: #030712; }
+  #messages::-webkit-scrollbar { width: 6px; }
+  #messages::-webkit-scrollbar-track { background: transparent; }
+  #messages::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+  .msg-enter { animation: slideIn 0.2s ease-out; }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body class="h-screen flex items-center justify-center p-4">
+  <div data-od-id="chat-app" class="w-full max-w-2xl h-[90vh] bg-gray-950 rounded-2xl border border-gray-800 flex flex-col overflow-hidden shadow-2xl">
+    <header data-od-id="chat-header" class="flex items-center gap-3 px-5 py-4 border-b border-gray-800 shrink-0">
+      <div class="w-3 h-3 rounded-full bg-blue-500"></div>
+      <h1 class="text-gray-100 font-semibold text-lg tracking-tight">Chatter</h1>
+      <span class="ml-auto text-xs text-gray-500 font-medium tracking-widest uppercase">Connected</span>
+    </header>
+
+    <div data-od-id="chat-messages" id="messages" class="flex-1 overflow-y-auto p-5 space-y-3">
+      <div class="flex items-center justify-center h-full">
+        <p class="text-gray-600 text-sm">No messages yet. Start the conversation.</p>
+      </div>
+    </div>
+
+    <div data-od-id="chat-input-bar" class="shrink-0 border-t border-gray-800 p-4 bg-gray-950/80 backdrop-blur-sm">
+      <form id="chat-form" class="flex flex-col gap-3">
+        <input
+          data-od-id="username-input"
+          id="username"
+          type="text"
+          placeholder="Your username"
+          autocomplete="off"
+          class="w-full bg-gray-800 text-gray-100 placeholder-gray-500 rounded-lg px-4 py-3 text-sm border border-gray-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-colors"
+        >
+        <div class="flex gap-3">
+          <input
+            data-od-id="message-input"
+            id="message"
+            type="text"
+            placeholder="Type a message..."
+            autocomplete="off"
+            class="flex-1 bg-gray-800 text-gray-100 placeholder-gray-500 rounded-lg px-4 py-3 text-sm border border-gray-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-colors"
+          >
+          <button
+            data-od-id="send-button"
+            id="send-btn"
+            type="submit"
+            class="bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-lg px-6 py-3 text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+          >
+            Send
+          </button>
+        </div>
+      </form>
+      <p id="status" class="text-xs text-gray-600 mt-2 h-4"></p>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('chat-form');
+    const usernameInput = document.getElementById('username');
+    const messageInput = document.getElementById('message');
+    const messagesEl = document.getElementById('messages');
+    const sendBtn = document.getElementById('send-btn');
+    const statusEl = document.getElementById('status');
+    const API_URL = 'http://localhost:5001/api/messages';
+
+    async function loadHistory() {
+      try {
+        const res = await fetch(API_URL);
+        if (res.ok) {
+          const data = await res.json();
+          data.forEach(msg => addMessage(msg.username, msg.message));
+        }
+      } catch {}
+    }
+
+    loadHistory();
+
+    function scrollToBottom() {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function addMessage(username, message, isOwn) {
+      const empty = messagesEl.querySelector('.h-full');
+      if (empty) empty.remove();
+
+      const div = document.createElement('div');
+      div.className = 'msg-enter';
+      const isYou = isOwn || username === usernameInput.value.trim();
+
+      div.innerHTML = `
+        <div class="flex ${isYou ? 'justify-end' : 'justify-start'}">
+          <div class="max-w-[75%] ${isYou ? 'bg-blue-600' : 'bg-gray-800'} rounded-2xl px-4 py-2.5 ${isYou ? 'rounded-br-md' : 'rounded-bl-md'}">
+            ${!isYou ? `<p class="text-blue-400 text-xs font-medium mb-1 tracking-widest uppercase">${escapeHtml(username)}</p>` : ''}
+            <p class="text-gray-100 text-sm leading-relaxed">${escapeHtml(message)}</p>
+          </div>
+        </div>
+      `;
+      messagesEl.appendChild(div);
+      scrollToBottom();
+    }
+
+    function escapeHtml(str) {
+      const d = document.createElement('div');
+      d.textContent = str;
+      return d.innerHTML;
+    }
+
+    function setStatus(msg, type) {
+      statusEl.textContent = msg;
+      statusEl.className = 'text-xs mt-2 h-4 ' + (type === 'error' ? 'text-red-400' : type === 'success' ? 'text-green-400' : 'text-gray-600');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = usernameInput.value.trim();
+      const message = messageInput.value.trim();
+
+      if (!username) { setStatus('Username is required', 'error'); usernameInput.focus(); return; }
+      if (!message) { setStatus('Message is required', 'error'); messageInput.focus(); return; }
+
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Sending...';
+      setStatus('Sending...');
+
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, message })
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => null);
+          throw new Error(errData?.error || `Server error ${res.status}`);
+        }
+
+        const data = await res.json();
+        addMessage(data.data.username, data.data.message, true);
+        messageInput.value = '';
+        setStatus('Message sent', 'success');
+        setTimeout(() => setStatus(''), 2500);
+      } catch (err) {
+        setStatus(err.message || 'Failed to send message', 'error');
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Send';
+      }
+    });
+
+    messageInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        form.dispatchEvent(new Event('submit'));
+      }
+    });
+  </script>
+</body>
+</html>
